@@ -1,0 +1,65 @@
+# Empório da Música
+
+Protótipo de atendimento em português brasileiro para o desafio de AI Engineer da Artefact. O agente consulta instrumentos, preços, estoque, promoções, pedidos e o manual da loja. A conversa mantém as preferências da sessão e o agente pede detalhes quando precisa deles.
+
+## Como executar
+
+Use Python 3.12 e SQLite 3.37 ou posterior. Coloque os seis CSVs fornecidos e o PDF do manual em `data/`, com os nomes originais. O carregador espera arquivos no padrão `desafio_tecnico_ai_eng - products.csv` e o manual `políticas_da_loja.pdf`. Os originais estão excluídos do Git enquanto a autorização para publicá-los não for confirmada.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m src.ingestion.pipeline
+```
+
+A primeira ingestão baixa os modelos do Docling e do Sentence Transformers. Os índices e o SQLite são reconstruídos localmente. Em máquinas sem GPU, é possível instalar primeiro a distribuição CPU de PyTorch usando o índice oficial `https://download.pytorch.org/whl/cpu`.
+
+Defina as variáveis no ambiente antes de iniciar o Streamlit. O arquivo `.env.example` lista os nomes aceitos. Para carregar uma cópia preenchida em Bash, use `set -a`, `source .env` e `set +a`.
+
+| Variável | Uso |
+|---|---|
+| `GEMINI_API_KEY` | Chave da API do Gemini. Obrigatória para conversar. |
+| `GEMINI_MODEL` | Modelo com function calling. O padrão é `gemini-3.5-flash-lite`. |
+| `MAX_TOOL_CALLS` | Máximo de chamadas por mensagem, entre 1 e 30. O padrão é 10. |
+| `DEMO_CUSTOMER_ID` | ID simulado definido no servidor. Sem essa variável, a ferramenta de pedidos fica indisponível. Para testar o pedido 1 da amostra, configure o cliente 3. |
+
+```bash
+streamlit run app.py
+python -m pytest -q
+```
+
+Execute a ingestão antes dos testes. Os testes de similaridade usam o modelo local já baixado e os testes do orquestrador simulam a API.
+
+## Arquitetura
+
+1. A ingestão lê os CSVs com Pandas, normaliza tipos e carrega um SQLite com chaves estrangeiras e restrições. O Docling converte o manual para Markdown usando a camada de texto e valida a estrutura extraída. Depois, a ingestão gera um índice de produtos e seções do manual. Os três artefatos ficam em `data/processed/`. A preparação ocorre em arquivos temporários e só publica saídas após as etapas terminarem.
+2. A recuperação usa consultas parametrizadas e conexões SQLite somente leitura. Para recomendações, filtra o catálogo por categoria, faixa de preço de catálogo, disponibilidade e promoções antes de ranquear os candidatos pelo significado da consulta. O preço final promocional vem da ferramenta de cotação.
+3. O agente usa o SDK Python da OpenAI com o endpoint compatível do Gemini e um conjunto de ferramentas com parâmetros validados. O prompt define a persona, instrui o modelo a consultar fontes para fazer afirmações e a encaminhar informações ausentes ou ambíguas. A ferramenta de pedidos aplica a titularidade em código, usando o contexto definido pelo servidor.
+4. O Streamlit mantém o histórico em memória durante a sessão. O orquestrador usa até as 20 mensagens anteriores para acompanhar o contexto da conversa.
+
+| Caminho | Responsabilidade |
+|---|---|
+| `src/ingestion/` | Carga e validação dos CSVs, conversão do PDF e construção dos artefatos. |
+| `src/retrieval/` | Consultas no SQLite e similaridade semântica local. |
+| `src/tools/` | Operações de catálogo, pedidos, políticas, preços e frete. |
+| `src/agent/` | Prompt, registro de ferramentas, contexto e interação com a API do Gemini. |
+| `app.py` | Interface de chat e histórico da sessão. |
+| `tests/`, `evaluation/` | Testes automatizados e cenários com critérios de avaliação manual. |
+
+### Decisões e limites
+
+- SQLite é a fonte dos preços, status, promoções e estoques. Para os 65 produtos do desafio, vetores normalizados em arquivo NumPy permitem busca por similaridade sem serviço externo. O MiniLM multilíngue oferece embeddings locais para consultas em português. O índice contém catálogo e manual. Pedidos e informações pessoais ficam fora dele.
+- O modelo padrão foi escolhido pelo suporte a function calling na API do Gemini e pela proposta de latência e custo de um modelo compacto. Os resultados necessários para responder são enviados ao provedor. Dados permitidos de pedidos devem ser tratados como informações da conta mesmo durante a demonstração.
+- O cálculo usa centavos, pontos-base e arredondamento explícito. As faixas específicas de parcelamento da seção 3.1 prevalecem sobre a tabela geral. Em caso de centavos indivisíveis, algumas parcelas recebem um centavo extra. Se houver várias promoções ativas para o mesmo produto, vale a de maior desconto. O PIX não acumula com a promoção.
+- O manual é ambíguo quanto ao WhatsApp e ao frete local em exatamente R$ 500. O agente encaminha esses casos para confirmação. Entregas fora da região local dependem de cotação externa.
+- A autenticação é simulada. O ID configurado vale para todas as sessões da instância, portanto a opção de pedidos deve permanecer desligada em instâncias públicas. Não há integração para alterar pedidos ou efetuar reembolsos. Para uso real, é necessário autenticar cada sessão e associá-la no servidor ao cliente correto.
+- Uma evolução possível é validar mais casos de recuperação e ajustar o ranking com base em perguntas reais. A busca textual no catálogo aceita nomes parciais, e a busca semântica complementa recomendações. As promoções refletem o indicador presente na base local.
+
+## Avaliação
+
+O arquivo `evaluation/cases.json` reúne perguntas, fontes, ferramentas esperadas e critérios objetivos. Para avaliar, abra uma sessão nova para cada cenário, compare a conversa com os fatos esperados e registre a latência por interação. Use o cliente simulado especificado para o cenário de pedidos. As conversas reais da API exigem uma credencial válida. Os testes automatizados usam respostas simuladas e não equivalem a conversas de avaliação.
+
+## Uso de assistentes de código
+
+O Codex auxiliou na inspeção das fontes, extração do manual, implementação da ingestão e do agente e execução dos testes. Os critérios de avaliação foram definidos a partir dos dados e das políticas do desafio.

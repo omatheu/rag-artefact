@@ -1,0 +1,8 @@
+docling>=2.156,<3
+numpy>=1.26,<3
+openai>=2,<3
+pandas>=2.2,<4
+pydantic>=2,<3
+pytest>=8,<10
+sentence-transformers>=5,<6
+streamlit>=1.45,<2

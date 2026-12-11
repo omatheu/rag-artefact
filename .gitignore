@@ -1,0 +1,11 @@
+.venv/
+.env
+__pycache__/
+.pytest_cache/
+.streamlit/secrets.toml
+data/processed/
+dados.db
+# Confirm authorization before publishing the supplied source material.
+data/*.csv
+data/*.pdf
+/desafio_tecnico_ai_eng_artefact.pdf
