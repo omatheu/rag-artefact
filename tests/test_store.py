@@ -74,8 +74,13 @@ def test_policy_extraction_and_matching():
     assert markdown.count("\n|---") == 4
     assert "Parcela mínima de R$ 100,00" in markdown
     assert "O frete de devolução é por conta da loja" in markdown
-    matches = search_policies("comprei online e me arrependi, quanto tempo tenho para devolver?")
+    audit = {}
+    matches = search_policies("comprei online e me arrependi, quanto tempo tenho para devolver?",
+                              audit=audit)
     assert any("4.1 Direito de Arrependimento" in section["title"] for section in matches)
+    assert {entry["title"] for entry in audit["embedding_ranking"] if entry["included"]} == {
+        section["title"] for section in matches
+    }
     assert search_policies("manual", full_document=True)[0]["text"] == markdown
 
 
@@ -120,6 +125,25 @@ def test_tool_allowlist_and_input_validation():
     assert "erro" in json.loads(execute_tool("shipping_quote", '{"subtotal_cents":100,"metropolitan":"false"}', 3))
 
 
+def test_catalog_audit_contains_all_sql_candidates_and_embedding_scores():
+    audit = {}
+    arguments = json.dumps({
+        "category": "Violões", "max_cents": 100_000, "recommendation": "violão de nylon para iniciante",
+    })
+    output = json.loads(execute_tool("search_catalog", arguments, None, audit=audit))
+    candidates = audit["sql_candidates"]
+    ranking = audit["embedding_ranking"]
+    assert audit["sql_filters"]["available_only"] is True
+    assert len(candidates) == len(ranking) == output["matched"] > len(output["products"])
+    assert {item["product_id"] for item in candidates} == {item["product_id"] for item in ranking}
+    scores = [item["cosine_similarity"] for item in ranking]
+    assert scores == sorted(scores, reverse=True)
+    assert [item["product_id"] for item in output["products"]] == [
+        item["product_id"] for item in ranking[:5]
+    ]
+    assert "sql_candidates" not in output and "embedding_ranking" not in output
+
+
 def test_chat_history_multiple_tools_and_limit(monkeypatch):
     monkeypatch.setenv("MAX_TOOL_CALLS", "2")
     from openai.types.chat import ChatCompletionMessage
@@ -144,7 +168,10 @@ def test_chat_history_multiple_tools_and_limit(monkeypatch):
 
     client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
     history = [{"role": "user", "content": "Meu orçamento é de R$ 900."}]
-    assert chat("Pode consultar?", history, 3, client=client) == "Resposta simulada."
+    audit = []
+    assert chat("Pode consultar?", history, 3, client=client, audit=audit) == "Resposta simulada."
+    assert audit[0] == {"tool": "get_orders", "call_id": "one"}
+    assert audit[1]["output"]["payable_cents"] == 43_920
     assert requests[0]["messages"][1] == history[0]
     assert requests[1]["messages"][-2]["tool_calls"][0]["extra_content"]["google"]["thought_signature"] == "test-signature"
     assert json.loads(requests[1]["messages"][-1]["content"])["orders"][0]["order_id"] == 1
@@ -159,19 +186,22 @@ def test_streamlit_session_and_reset(monkeypatch):
     monkeypatch.setenv("DEMO_CUSTOMER_ID", "3")
     calls = []
 
-    def fake_chat(message, history, customer_context):
+    def fake_chat(message, history, customer_context, *, audit):
         calls.append((message, list(history), customer_context))
+        audit.append({"tool": "search_catalog", "sql_candidates": []})
         return "Resposta de teste."
 
     monkeypatch.setattr("src.agent.orchestrator.chat", fake_chat)
     app = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py").run()
     assert not app.exception
     app.chat_input[0].set_value("Olá").run()
+    assert json.loads(app.code[0].value)["tools"][0]["sql_candidates"] == []
     app.chat_input[0].set_value("E os pedidos?").run()
     assert calls[0] == ("Olá", [], 3)
     assert calls[1][1] == [
         {"role": "user", "content": "Olá"},
-        {"role": "assistant", "content": "Resposta de teste."},
+        {"role": "assistant", "content": "Resposta de teste.",
+         "audit_json": app.code[0].value},
     ]
     assert len(app.chat_message) == 4
     app.button[0].click().run()

@@ -6,6 +6,18 @@ A Brazilian Portuguese customer support prototype for Artefact's AI Engineer cha
 
 ## Getting started
 
+### With Docker
+
+With Docker and Docker Compose installed, copy `.env.example` to `.env` if it does not already exist. Set `GEMINI_API_KEY` and run:
+
+```bash
+docker compose up --build
+```
+
+Open <http://localhost:8501>. The container runs on the CPU and automatically ingests the data on its first start. The database, index, and downloaded models are stored in volumes and reused on subsequent runs. If you change the CSVs or PDF, rebuild the image and run `docker compose run --rm app python -m src.ingestion.pipeline` before starting again.
+
+### Without Docker
+
 Use Python 3.12 and SQLite 3.37 or later. The six supplied CSVs and the store policy PDF are in `data/` with their original filenames. The loader expects names such as `desafio_tecnico_ai_eng - products.csv` and `políticas_da_loja.pdf`.
 
 ```bash
@@ -59,6 +71,12 @@ Run ingestion before running the tests. Similarity tests use the downloaded loca
 - The manual is ambiguous about the WhatsApp number and local shipping for orders totaling exactly R$500. The agent refers these cases to staff for confirmation. Shipping outside the local area requires an external quote.
 - Authentication is simulated. The configured customer ID applies to all sessions on the instance, so order lookups should stay disabled on public deployments. The prototype provides order lookups only. A production deployment would need to authenticate each session and associate it with the correct customer on the server.
 - Future work could validate more retrieval cases and tune ranking with real customer questions. Catalog text search accepts partial names, and semantic search supports recommendations. Promotions reflect the flags in the local data.
+
+## Query audit
+
+Open **Auditoria da consulta (JSON)** below a Streamlit answer to inspect or download the data for that turn. The JSON includes the user's message, the answer, and tool calls in execution order. For catalog searches, `sql_filters` records the applied filters, `sql_candidates` lists every product selected by SQLite, and `embedding_ranking` shows the full ranking and cosine similarities when semantic search is used. `output` records the result actually sent to Gemini, including the usual five-recommendation limit.
+
+For policy searches, the ranking shows which passages were included in the tool result. For order lookups, the audit records only the tool name and call ID. The JSON stays in the browser session and may contain conversation text.
 
 ## Evaluation
 

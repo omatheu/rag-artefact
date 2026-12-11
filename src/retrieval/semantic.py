@@ -56,6 +56,7 @@ def build_index(database: Path, policies: Path, destination: Path) -> None:
 
 def search_products_semantically(
     query: str, top_k: int = 5, eligible_ids: set[int] | None = None,
+    *, ranking: list[dict] | None = None,
 ) -> list[int]:
     with np.load(INDEX, allow_pickle=False) as index:
         if index["model"].item() != MODEL:
@@ -69,19 +70,36 @@ def search_products_semantically(
         if not len(ids):
             return []
         scores = vectors @ embed([query])[0]
-        return [int(ids[i]) for i in np.argsort(-scores, kind="stable")[:top_k]]
+        order = np.argsort(-scores, kind="stable")
+        if ranking is not None:
+            ranking.extend(
+                {"product_id": int(ids[i]), "cosine_similarity": float(scores[i])}
+                for i in order
+            )
+        return [int(ids[i]) for i in order[:top_k]]
 
 
-def search_policies(query: str, top_k: int = 3, full_document: bool = False) -> list[dict]:
+def search_policies(
+    query: str, top_k: int = 3, full_document: bool = False, *, audit: dict | None = None,
+) -> list[dict]:
     source = "políticas_da_loja.pdf"
     if full_document:
+        if audit is not None:
+            audit["retrieval"] = "full_document"
         return [{"source": source, "text": POLICIES.read_text(encoding="utf-8")}]
     with np.load(INDEX, allow_pickle=False) as index:
         if index["model"].item() != MODEL:
             raise ValueError("Reconstrua o índice para o modelo de embeddings atual.")
         sections = json.loads(index["sections"].item())
         scores = index["policies"] @ embed([query])[0]
-        matches = np.argsort(-scores, kind="stable")[:top_k]
+        order = np.argsort(-scores, kind="stable")
+        matches = order[:top_k]
         # Sibling sections preserve rules that qualify tables and general statements.
         parents = {sections[i]["section"] for i in matches}
+        if audit is not None:
+            audit["embedding_ranking"] = [
+                {"title": sections[i]["title"], "section": sections[i]["section"],
+                 "cosine_similarity": float(scores[i]), "included": sections[i]["section"] in parents}
+                for i in order
+            ]
         return [{"source": source, **section} for section in sections if section["section"] in parents]

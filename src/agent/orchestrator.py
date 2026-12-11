@@ -81,7 +81,9 @@ TOOLS = {
 }
 
 
-def execute_tool(name: str, arguments: str, customer_context: int | None) -> str:
+def execute_tool(
+    name: str, arguments: str, customer_context: int | None, *, audit: dict | None = None,
+) -> str:
     if name not in TOOLS:
         return json.dumps({"erro": "Ferramenta indisponível."}, ensure_ascii=False)
     schema, function, _ = TOOLS[name]
@@ -89,6 +91,8 @@ def execute_tool(name: str, arguments: str, customer_context: int | None) -> str
         parameters = schema.model_validate_json(arguments)
         if name == "get_orders":
             function = partial(get_orders, customer_context)
+        if audit is not None and name in {"search_catalog", "get_policies"}:
+            function = partial(function, audit=audit)
         return json.dumps(function(**parameters.model_dump()), ensure_ascii=False)
     except (ValidationError, ValueError, OverflowError):
         return json.dumps({"erro": "Não foi possível concluir a consulta com os parâmetros fornecidos."},
@@ -100,7 +104,7 @@ def execute_tool(name: str, arguments: str, customer_context: int | None) -> str
 
 def chat(
     message: str, history: list[dict[str, str]], customer_context: int | None = None,
-    *, client: OpenAI | None = None,
+    *, client: OpenAI | None = None, audit: list[dict] | None = None,
 ) -> str:
     """Run one conversation turn with a trusted simulated customer ID, when configured."""
     if client is None:
@@ -109,7 +113,7 @@ def chat(
             base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
             timeout=45, max_retries=1,
         ) as session:
-            return chat(message, history, customer_context, client=session)
+            return chat(message, history, customer_context, client=session, audit=audit)
 
     limit = int(os.getenv("MAX_TOOL_CALLS", "10"))
     if not 1 <= limit <= 30:
@@ -146,9 +150,23 @@ def chat(
             "tool_calls": [call.model_dump(exclude_none=True) for call in calls],
         })
         for call in calls:
+            event = None
+            capture_payload = call.function.name in {
+                "search_catalog", "get_policies", "quote_product", "shipping_quote"
+            }
+            if audit is not None:
+                event = {"tool": call.function.name, "call_id": call.id}
+                audit.append(event)
+                if capture_payload:
+                    try:
+                        event["input"] = json.loads(call.function.arguments)
+                    except ValueError:
+                        event["input_error"] = "invalid_json"
             if remaining:
-                output = execute_tool(call.function.name, call.function.arguments, customer_context)
+                output = execute_tool(call.function.name, call.function.arguments, customer_context, audit=event)
                 remaining -= 1
             else:
                 output = '{"erro":"Limite de consultas atingido."}'
+            if event is not None and capture_payload:
+                event["output"] = json.loads(output)
             messages.append({"role": "tool", "tool_call_id": call.id, "content": output})

@@ -1,0 +1,13 @@
+services:
+  app:
+    build: .
+    env_file: .env
+    ports:
+      - "127.0.0.1:8501:8501"
+    volumes:
+      - processed-data:/app/data/processed
+      - model-cache:/home/app/.cache/huggingface
+
+volumes:
+  processed-data:
+  model-cache:

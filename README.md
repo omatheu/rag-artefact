@@ -6,6 +6,18 @@ Protótipo de atendimento em português brasileiro para o desafio de AI Engineer
 
 ## Como executar
 
+### Com Docker
+
+Com Docker e Docker Compose instalados, copie `.env.example` para `.env` se o arquivo ainda não existir. Preencha `GEMINI_API_KEY` e execute:
+
+```bash
+docker compose up --build
+```
+
+Abra <http://localhost:8501>. O contêiner roda na CPU e faz a ingestão automaticamente no primeiro início. O banco, o índice e os modelos baixados ficam em volumes que são reutilizados nas próximas execuções. Se alterar os CSVs ou o PDF, reconstrua a imagem e rode `docker compose run --rm app python -m src.ingestion.pipeline` antes de iniciar novamente.
+
+### Sem Docker
+
 Use Python 3.12 e SQLite 3.37 ou posterior. Os seis CSVs fornecidos e o PDF do manual estão em `data/`, com os nomes originais. O carregador espera arquivos no padrão `desafio_tecnico_ai_eng - products.csv` e o manual `políticas_da_loja.pdf`.
 
 ```bash
@@ -59,6 +71,12 @@ Execute a ingestão antes dos testes. Os testes de similaridade usam o modelo lo
 - O manual é ambíguo quanto ao WhatsApp e ao frete local em exatamente R$ 500. O agente encaminha esses casos para confirmação. Entregas fora da região local dependem de cotação externa.
 - A autenticação é simulada. O ID configurado vale para todas as sessões da instância, portanto a opção de pedidos deve permanecer desligada em instâncias públicas. Não há integração para alterar pedidos ou efetuar reembolsos. Para uso real, é necessário autenticar cada sessão e associá-la no servidor ao cliente correto.
 - Uma evolução possível é validar mais casos de recuperação e ajustar o ranking com base em perguntas reais. A busca textual no catálogo aceita nomes parciais, e a busca semântica complementa recomendações. As promoções refletem o indicador presente na base local.
+
+## Auditoria da consulta
+
+Abra **Auditoria da consulta (JSON)** abaixo da resposta no Streamlit para ver ou baixar os dados daquela mensagem. O JSON inclui a mensagem do usuário, a resposta e as chamadas das ferramentas em ordem. No catálogo, `sql_filters` registra os filtros efetivos, `sql_candidates` lista todos os produtos que passaram pelo SQLite e `embedding_ranking` mostra a ordem completa e a similaridade de cosseno quando a busca semântica é usada. `output` registra o resultado efetivamente enviado ao Gemini, incluindo o limite habitual de cinco recomendações.
+
+Na busca de políticas, o ranking indica quais trechos foram incluídos no retorno. Nas consultas de pedidos, o registro contém apenas o nome e o ID da chamada da ferramenta. O JSON fica na sessão do navegador e pode conter o texto da conversa.
 
 ## Avaliação
 
