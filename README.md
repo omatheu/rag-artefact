@@ -1,5 +1,7 @@
 # Empório da Música
 
+[English](README.en.md)
+
 Protótipo de atendimento em português brasileiro para o desafio de AI Engineer da Artefact. O agente consulta instrumentos, preços, estoque, promoções, pedidos e o manual da loja. A conversa mantém as preferências da sessão e o agente pede detalhes quando precisa deles.
 
 ## Como executar
