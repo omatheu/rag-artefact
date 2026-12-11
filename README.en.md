@@ -6,7 +6,7 @@ A Brazilian Portuguese customer support prototype for Artefact's AI Engineer cha
 
 ## Getting started
 
-Use Python 3.12 and SQLite 3.37 or later. Put the six supplied CSVs and the store policy PDF in `data/` with their original filenames. The loader expects names such as `desafio_tecnico_ai_eng - products.csv` and `políticas_da_loja.pdf`. The source files are excluded from Git pending authorization to publish them.
+Use Python 3.12 and SQLite 3.37 or later. The six supplied CSVs and the store policy PDF are in `data/` with their original filenames. The loader expects names such as `desafio_tecnico_ai_eng - products.csv` and `políticas_da_loja.pdf`.
 
 ```bash
 python3 -m venv .venv
@@ -34,6 +34,8 @@ python -m pytest -q
 Run ingestion before running the tests. Similarity tests use the downloaded local model, and orchestrator tests mock the API.
 
 ## Architecture
+
+![Agent workflow with orchestration, vector search, SQL queries, and Python functions](architecture.en.png)
 
 1. The ingestion pipeline reads CSVs with pandas, normalizes data types, and loads SQLite with foreign keys and constraints. Docling converts the PDF's text layer to Markdown, and the pipeline validates the extracted structure. It then builds a search index for products and policy sections. The database, Markdown, and index are prepared in temporary files and placed in `data/processed/` once all stages succeed.
 2. Retrieval uses parameterized queries and read-only SQLite connections. For recommendations, it filters the catalog by category, catalog price range, availability, and promotions before ranking candidates by semantic similarity. The pricing tool calculates the final promotional price.

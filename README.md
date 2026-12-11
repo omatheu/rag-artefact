@@ -6,7 +6,7 @@ Protótipo de atendimento em português brasileiro para o desafio de AI Engineer
 
 ## Como executar
 
-Use Python 3.12 e SQLite 3.37 ou posterior. Coloque os seis CSVs fornecidos e o PDF do manual em `data/`, com os nomes originais. O carregador espera arquivos no padrão `desafio_tecnico_ai_eng - products.csv` e o manual `políticas_da_loja.pdf`. Os originais estão excluídos do Git enquanto a autorização para publicá-los não for confirmada.
+Use Python 3.12 e SQLite 3.37 ou posterior. Os seis CSVs fornecidos e o PDF do manual estão em `data/`, com os nomes originais. O carregador espera arquivos no padrão `desafio_tecnico_ai_eng - products.csv` e o manual `políticas_da_loja.pdf`.
 
 ```bash
 python3 -m venv .venv
@@ -34,6 +34,8 @@ python -m pytest -q
 Execute a ingestão antes dos testes. Os testes de similaridade usam o modelo local já baixado e os testes do orquestrador simulam a API.
 
 ## Arquitetura
+
+![Fluxo do agente com orquestração, busca vetorial, consultas SQL e funções Python](architecture.png)
 
 1. A ingestão lê os CSVs com Pandas, normaliza tipos e carrega um SQLite com chaves estrangeiras e restrições. O Docling converte o manual para Markdown usando a camada de texto e valida a estrutura extraída. Depois, a ingestão gera um índice de produtos e seções do manual. Os três artefatos ficam em `data/processed/`. A preparação ocorre em arquivos temporários e só publica saídas após as etapas terminarem.
 2. A recuperação usa consultas parametrizadas e conexões SQLite somente leitura. Para recomendações, filtra o catálogo por categoria, faixa de preço de catálogo, disponibilidade e promoções antes de ranquear os candidatos pelo significado da consulta. O preço final promocional vem da ferramenta de cotação.
